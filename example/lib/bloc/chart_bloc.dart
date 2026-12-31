@@ -9,6 +9,7 @@ import '../market/market_env.dart';
 import '../market/market_history_api.dart';
 import '../market/market_kline.dart';
 import '../market/market_stomp_transport.dart';
+import '../market/mock_market_data.dart';
 import '../market/order_book.dart';
 import '../market/realtime_frame.dart';
 import 'chart_event.dart';
@@ -167,6 +168,15 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   double? _pendingLivePrice;
   static const Duration _livePriceCoalesce = Duration(milliseconds: 150);
 
+  // Fallback random-walk khi REST/WS thật không kết nối được — xem
+  // `_loadHistory` (catch) và `_subscribeMockRealtime`. `_mockLastClose`
+  // nối tick giả lập tiếp theo từ giá đóng gần nhất (lịch sử hoặc tick
+  // trước), tránh giá "nhảy cóc" mỗi lần timer bắn.
+  final MockMarketData _mock = MockMarketData();
+  Timer? _mockTickTimer;
+  double? _mockLastClose;
+  static const Duration _mockTickInterval = Duration(seconds: 1);
+
   // Instance getter (không còn `static`) — đọc `state.symbol` (đổi được qua
   // ChartSymbolChanged), khác trước khi symbol là hằng số compile-time
   // MarketEnv.symbol duy nhất.
@@ -222,6 +232,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
       hasMoreHistory: true,
       isLive: true,
       showBidAsk: false,
+      isMockData: false,
     );
   }
 
@@ -311,6 +322,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
         hasMoreHistory: true,
         isLive: state.isLive,
         showBidAsk: state.showBidAsk,
+        isMockData: false,
       ),
     );
     await _loadHistory(state.timeframe, emit);
@@ -399,6 +411,7 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
           data: [for (final b in bars) b.toEntity()],
           isFetching: false,
           hasMoreHistory: bars.isNotEmpty,
+          isMockData: false,
           error: null,
         );
         final computed = await _recalculateState(next);
@@ -408,11 +421,49 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
         next = next.copyWith(data: computed);
         emit(next);
       });
-    } catch (e) {
+    } catch (_) {
       if (isClosed || state.timeframe != timeframe || state.symbol != symbol) {
         return;
       }
-      emit(state.copyWith(isFetching: false, error: e.toString()));
+      // REST thật không kết nối được (socket/host lỗi, timeout, HTTP lỗi...)
+      // — fallback random-walk để chart vẫn hiển thị thay vì màn lỗi đứng
+      // im. Giữ nguyên giá đóng gần nhất nếu có (data cũ, hoặc — khi đổi
+      // timeframe/coin TRONG LÚC đã ở mock mode, `data` vừa bị reset về `[]`
+      // nên đọc tiếp từ `_mockLastClose` của tick trước) để series mock mới
+      // nối tiếp, không nhảy cóc giá.
+      final intervalMs = timeframe.interval.inMilliseconds;
+      final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+      final flooredNowMs = nowMs - (nowMs % intervalMs);
+      final seedPrice = state.data.isNotEmpty
+          ? state.data.last.close
+          : (_mockLastClose ?? 50000.0);
+      final mockBars = _mock.generateHistory(
+        symbol: symbol,
+        period: timeframe.wsPeriod,
+        intervalMs: intervalMs,
+        toMs: flooredNowMs,
+        count: ChartState.initialBatchSize,
+        startPrice: seedPrice,
+      );
+      await _withRecalcLock(() async {
+        if (isClosed || state.timeframe != timeframe || state.symbol != symbol) {
+          return;
+        }
+        _mockLastClose = mockBars.last.close.toDouble();
+        var next = state.copyWith(
+          data: [for (final b in mockBars) b.toEntity()],
+          isFetching: false,
+          hasMoreHistory: false,
+          isMockData: true,
+          error: null,
+        );
+        final computed = await _recalculateState(next);
+        if (isClosed || state.timeframe != timeframe || state.symbol != symbol) {
+          return; // đổi khung/coin lúc chờ isolate
+        }
+        next = next.copyWith(data: computed);
+        emit(next);
+      });
     }
   }
 
@@ -482,6 +533,10 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
   // ── Realtime WS ───────────────────────────────────────────────────────────
 
   void _subscribeRealtime() {
+    if (state.isMockData) {
+      _subscribeMockRealtime();
+      return;
+    }
     if (_klineSub != null) return; // đã subscribe rồi
     _klineSub = _transport
         .subscribe(
@@ -519,7 +574,32 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
         .listen(_onTradePlateFrame);
   }
 
+  /// Giả lập WS khi đang ở mock mode (`state.isMockData` — xem
+  /// `_loadHistory` catch): mỗi tick sinh 1 bar random-walk nối từ
+  /// `_mockLastClose`, `barCloseTime` lấy wall clock hiện tại để
+  /// `mergeKlineBar` tự merge đúng vào nến đang chạy/mở nến mới — cùng
+  /// pipeline (`_ingestKline` → coalesce → `_ChartRealtimeFlushed`) như
+  /// frame WS thật, nên UI không cần biết nguồn dữ liệu khác nhau.
+  void _subscribeMockRealtime() {
+    if (_mockTickTimer != null) return; // đã chạy rồi
+    _mockTickTimer = Timer.periodic(_mockTickInterval, (_) {
+      if (isClosed) return;
+      final previousClose =
+          _mockLastClose ??
+          (state.data.isNotEmpty ? state.data.last.close : 50000.0);
+      final tick = _mock.nextTick(
+        symbol: state.symbol,
+        period: state.timeframe.wsPeriod,
+        previousClose: previousClose,
+      );
+      _mockLastClose = tick.close.toDouble();
+      _ingestKline(tick);
+    });
+  }
+
   Future<void> _unsubscribeRealtime() async {
+    _mockTickTimer?.cancel();
+    _mockTickTimer = null;
     _throttle?.cancel();
     _throttle = null;
     _pending.clear();
@@ -544,6 +624,13 @@ class ChartBloc extends Bloc<ChartEvent, ChartState> {
     if (kline == null) {
       return; // chỉ bỏ đúng frame lỗi — KHÔNG đụng vào _pending
     }
+    _ingestKline(kline);
+  }
+
+  /// Nạp 1 bar vào pipeline coalesce/live-price — dùng chung cho frame WS
+  /// thật (`_onKlineFrame`) VÀ tick mock (`_subscribeMockRealtime`), để 2
+  /// nguồn hội tụ về đúng 1 chỗ xử lý.
+  void _ingestKline(MarketKline kline) {
     // Live price từ kline mọi period (giá mới nhất của symbol).
     _queueLivePrice(kline.close.toDouble());
     if (kline.period != state.timeframe.wsPeriod) {

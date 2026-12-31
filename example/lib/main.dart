@@ -426,6 +426,7 @@ class _ChartDemoPageState extends State<ChartDemoPage> {
           prev.volHidden != curr.volHidden ||
           prev.showBidAsk != curr.showBidAsk ||
           prev.isLive != curr.isLive ||
+          prev.isMockData != curr.isMockData ||
           !_setEquals(prev.mainTypes, curr.mainTypes) ||
           !_setEquals(prev.secondaryTypes, curr.secondaryTypes),
       builder: (context, state) => _buildControls(context, state),
@@ -1039,7 +1040,7 @@ class _ChartDemoPageState extends State<ChartDemoPage> {
           );
         },
       ),
-      backgroundLogoOpacity: 1,
+      backgroundLogoOpacity: 0.1,
       // Demo `KChartWidget.loading`/`emptyPlaceholder` — map thẳng từ
       // `state.isFetching` (bloc), không cần tự check `isFetching` trong
       // `emptyPlaceholder` nữa: `loading: true` tự thắng, package vẽ spinner
@@ -1263,6 +1264,10 @@ class _ChartDemoPageState extends State<ChartDemoPage> {
                       ),
                       const SizedBox(width: 6),
                       _liveChip(context, state),
+                      if (state.isMockData) ...[
+                        const SizedBox(width: 6),
+                        _mockBadge(state.isDark),
+                      ],
                     ],
                   ),
                 ),
@@ -1793,6 +1798,32 @@ class _ChartDemoPageState extends State<ChartDemoPage> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Nhãn cảnh báo khi `state.isMockData == true` — data đang hiển thị là
+  /// random-walk giả lập (REST/WS thật không kết nối được, xem
+  /// `ChartBloc._loadHistory`), KHÔNG phải giá thị trường thật.
+  Widget _mockBadge(bool isDark) {
+    return Tooltip(
+      message: 'Không kết nối được API — đang hiện dữ liệu demo giả lập',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(
+            0xFFF0B90B,
+          ).withValues(alpha: isDark ? 0.25 : 0.15),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: const Text(
+          'Demo',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFFF0B90B),
+          ),
         ),
       ),
     );
