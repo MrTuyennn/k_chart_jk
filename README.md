@@ -2,6 +2,22 @@
 
 A Flutter candlestick chart package with technical indicators, smooth gestures, and light/dark themes.
 
+## Screenshots
+
+The [example app](example/lib/main.dart) running with mock data.
+
+### iOS
+
+| Candles + MA / MACD | Dark + BOLL / KDJ / RSI | Line chart |
+| --- | --- | --- |
+| <img src="screenshots/ios_light.png" width="250" alt="iOS light"> | <img src="screenshots/ios_dark.png" width="250" alt="iOS dark"> | <img src="screenshots/ios_line.png" width="250" alt="iOS line"> |
+
+### Android
+
+| Candles + MA / MACD | Dark + BOLL / KDJ / RSI | Line chart |
+| --- | --- | --- |
+| <img src="screenshots/android_light.png" width="250" alt="Android light"> | <img src="screenshots/android_dark.png" width="250" alt="Android dark"> | <img src="screenshots/android_line.png" width="250" alt="Android line"> |
+
 ## Features
 
 - Candlestick and line chart

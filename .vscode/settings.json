@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "/Users/juncook/Documents/Wikex/k_chart_jk/example/windows/runner"
+  "cmake.sourceDirectory": "/Users/juncook/Documents/Wikex/k_chart_jk/example/windows/runner",
+  "dart.flutterSdkPath": ".fvm/versions/3.50.4"
 }

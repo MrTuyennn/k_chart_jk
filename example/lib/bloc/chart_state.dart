@@ -102,6 +102,7 @@ class ChartState extends Equatable {
     required this.hasMoreHistory,
     required this.isLive,
     required this.showBidAsk,
+    required this.isMockData,
     this.livePrice,
     this.orderBook,
     this.error,
@@ -132,6 +133,12 @@ class ChartState extends Equatable {
   /// false khi REST history trả rỗng — hết nến cũ để kéo thêm.
   final bool hasMoreHistory;
   final bool isLive;
+
+  /// true khi REST history thật không kết nối được và [data] đang là dữ liệu
+  /// giả lập (random-walk) từ `MockMarketData` — xem
+  /// `ChartBloc._loadHistory` (catch) và `_subscribeMockRealtime`. UI dùng
+  /// field này để gắn nhãn "Demo" thay vì hiển thị như giá thị trường thật.
+  final bool isMockData;
 
   /// Giá tick mới nhất từ WS (thumb/kline — event tới sau thắng), tách khỏi
   /// [data] để vẽ đường now-price mà không phải rebuild list nến.
@@ -178,6 +185,7 @@ class ChartState extends Equatable {
     bool? hasMoreHistory,
     bool? isLive,
     bool? showBidAsk,
+    bool? isMockData,
     double? livePrice,
     OrderBookSnapshot? orderBook,
     Object? error = _unset,
@@ -200,6 +208,7 @@ class ChartState extends Equatable {
       hasMoreHistory: hasMoreHistory ?? this.hasMoreHistory,
       isLive: isLive ?? this.isLive,
       showBidAsk: showBidAsk ?? this.showBidAsk,
+      isMockData: isMockData ?? this.isMockData,
       livePrice: livePrice ?? this.livePrice,
       orderBook: orderBook ?? this.orderBook,
       error: identical(error, _unset) ? this.error : error as String?,
@@ -276,6 +285,7 @@ class ChartState extends Equatable {
     hasMoreHistory,
     isLive,
     showBidAsk,
+    isMockData,
     livePrice,
     // OrderBookSnapshot không override == — mỗi lần merge tạo instance mới
     // nên identity-inequality đủ để trigger rebuild.

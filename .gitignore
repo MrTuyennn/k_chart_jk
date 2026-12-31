@@ -44,3 +44,10 @@ migrate_working_dir/
 *.md
 !README.md
 !**/README.md
+!/CHANGELOG.md
+
+# FVM Version Cache
+.fvm/
+
+# Changelog chi tiết — chỉ giữ local, không commit
+/CHANGELOG_full.md
